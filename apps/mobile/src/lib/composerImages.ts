@@ -184,7 +184,7 @@ export async function persistComposerAttachmentFile(
   maxBytes?: number,
 ): Promise<string> {
   const m = await getMessages();
-  const { Directory, File, Paths } = await import("expo-file-system");
+  const { Directory, File, FileMode, Paths } = await import("expo-file-system");
   const directory = new Directory(Paths.document, COMPOSER_ATTACHMENT_DIRECTORY);
   directory.create({ idempotent: true, intermediates: true });
   const prefix = `${uuidv4()}-`;
@@ -195,7 +195,19 @@ export async function persistComposerAttachmentFile(
     prefix + safeComposerAttachmentName(name).slice(-nameBudget),
   );
   const source = new File(uri);
-  const sourceSize = source.size;
+  let sourceSize = source.size;
+  if (maxBytes !== undefined && !sourceSize && uri.startsWith("content:")) {
+    // An Android provider can report a size of 0 for a file whose handle knows it. A provider that
+    // only streams fails to open or reads as 0 here, so its copy is measured below.
+    try {
+      const handle = source.open(FileMode.ReadOnly);
+      try {
+        sourceSize = handle.size ?? 0;
+      } finally {
+        handle.close();
+      }
+    } catch {}
+  }
 
   if (maxBytes !== undefined && sourceSize !== null && sourceSize > maxBytes) {
     throw new ComposerFileValidationError({

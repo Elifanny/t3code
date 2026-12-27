@@ -101,6 +101,7 @@ import {
   convertPastedFilesToAttachments,
   isComposerImageAttachment,
   isPastedFileUri,
+  persistComposerAttachmentFile,
   pickComposerFiles,
   pickComposerImages,
   pickComposerMedia,
@@ -699,6 +700,18 @@ describe("composer file attachments", () => {
       ],
       error: null,
     });
+  });
+
+  it("rejects an oversized Android file whose provider reports a size of 0 without copying it", async () => {
+    const close = vi.fn();
+    mocks.size.mockReturnValue(0);
+    mocks.open.mockReturnValue({ size: 2 * 1024 * 1024, close });
+
+    await expect(
+      persistComposerAttachmentFile("content://shared/video", "clip.mp4", 1024 * 1024),
+    ).rejects.toThrow("'clip.mp4' exceeds the 1 MB attachment limit.");
+    expect(mocks.copy).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("deletes app-owned attachments without touching user-owned files", async () => {
