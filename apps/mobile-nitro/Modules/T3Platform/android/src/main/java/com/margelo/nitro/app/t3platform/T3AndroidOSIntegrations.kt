@@ -19,6 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -123,6 +125,9 @@ internal object T3AndroidIncomingShareStore {
   private const val PREFS_NAME = "t3-incoming-share"
   private const val KEY_PAYLOADS = "payloads"
   private const val SHARE_REL_DIR = "incoming-share"
+
+  // PROVIDER_SEND_TURN_MAX_FILE_BYTES in packages/contracts.
+  private const val MAX_SHARED_FILE_BYTES = 50L * 1024 * 1024
 
   private val lock = Any()
   private var listener: Callback<() -> Unit>? = null
@@ -306,23 +311,39 @@ internal object T3AndroidIncomingShareStore {
       .replace('/', '_')
       .replace(':', '_')
     val dest = File(batchDir, "$index-$safeName")
-    val copied = runCatching {
+    // A large image is resized on import, so only other files are too large to send.
+    val maxBytes = if (shareType == "image") Long.MAX_VALUE else MAX_SHARED_FILE_BYTES
+    val readBytes = runCatching {
       resolver.openInputStream(uri)?.use { input ->
-        FileOutputStream(dest).use { output -> input.copyTo(output) }
-        true
-      } ?: false
-    }.getOrDefault(false)
-    if (!copied || !dest.isFile) {
+        FileOutputStream(dest).use { output -> copyUpTo(maxBytes, input, output) }
+      }
+    }.getOrNull()
+    if (readBytes == null || !dest.isFile) {
       dest.delete()
       return null
     }
+    val tooLarge = readBytes > maxBytes
+    if (tooLarge) dest.delete()
     return IncomingSharePayload(
       shareType = shareType,
-      value = Uri.fromFile(dest).toString(),
+      value = if (tooLarge) "" else Uri.fromFile(dest).toString(),
       mimeType = mime,
       originalName = safeName,
-      sizeBytes = dest.length().toDouble(),
+      sizeBytes = readBytes.toDouble(),
     )
+  }
+
+  /** Copies until [input] ends or passes [maxBytes], and returns the bytes read. */
+  private fun copyUpTo(maxBytes: Long, input: InputStream, output: OutputStream): Long {
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var total = 0L
+    while (total <= maxBytes) {
+      val read = input.read(buffer)
+      if (read < 0) break
+      total += read
+      if (total <= maxBytes) output.write(buffer, 0, read)
+    }
+    return total
   }
 }
 

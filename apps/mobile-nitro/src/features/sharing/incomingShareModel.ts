@@ -6,6 +6,7 @@ export interface ParsedIncomingShare {
   readonly text: string;
   readonly fileURLs: ReadonlyArray<string>;
   readonly allFileURIs: ReadonlyArray<string>;
+  readonly tooLargeNames: ReadonlyArray<string>;
 }
 
 /** Deduplicated text & URL payloads joined by blank lines, matching apps/mobile's sharedText. */
@@ -40,6 +41,7 @@ export function parseIncomingSharePayloads(
   if (payloads.length === 0) return null;
   const text = sharedTextFromPayloads(payloads);
   const allFileURIs: string[] = [];
+  const tooLargeNames: string[] = [];
   for (const payload of payloads) {
     if (
       payload.shareType === "image" ||
@@ -49,14 +51,16 @@ export function parseIncomingSharePayloads(
     ) {
       const uri = payload.value.trim();
       if (uri) allFileURIs.push(uri);
+      else if (payload.sizeBytes > 0) tooLargeNames.push(payload.originalName);
     }
   }
-  if (!text && allFileURIs.length === 0) return null;
+  if (!text && allFileURIs.length === 0 && tooLargeNames.length === 0) return null;
   return {
     fingerprint: incomingShareFingerprint(payloads),
     text,
     fileURLs: allFileURIs.slice(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS + 1),
     allFileURIs,
+    tooLargeNames,
   };
 }
 

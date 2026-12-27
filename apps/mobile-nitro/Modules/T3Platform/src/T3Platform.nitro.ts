@@ -39,7 +39,7 @@ export interface AppShortcutItem {
 export interface IncomingSharePayload {
   /** `text`, `url`, `image`, `video`, `audio`, or `file`. */
   readonly shareType: string;
-  /** Shared text, URL string, or file:// URI. */
+  /** Shared text, URL string, or file:// URI. Empty for a file over the attachment limit. */
   readonly value: string;
   /** MIME type when known, or empty string. */
   readonly mimeType: string;
